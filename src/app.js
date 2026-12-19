@@ -19,6 +19,15 @@ const NAME_MAX_LEN = 100;
 const RATE_WINDOW_MS = 15 * 60 * 1000;
 const ACCOUNT_FAILURE_LIMIT = 5;
 const IP_FAILURE_LIMIT = 20;
+const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+const ABSOLUTE_TIMEOUT_MS = 8 * 60 * 60 * 1000;
+const SESSION_COOKIE_NAME = 'sid';
+const SESSION_COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: true,
+  sameSite: 'strict',
+  path: '/',
+};
 const EMAIL_REGEX = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
 
 function loadCommonPasswords() {
@@ -147,6 +156,13 @@ function retryAfterSeconds(recent, currentTime) {
   return Math.max(1, Math.ceil((oldest + RATE_WINDOW_MS - currentTime) / 1000));
 }
 
+function requireJson(req, res, next) {
+  if (!req.is('application/json')) {
+    return res.status(415).json({ error: 'Content-Type must be application/json.' });
+  }
+  return next();
+}
+
 function createApp(options = {}) {
   const store = options.store || createStore();
   const now = options.now || (() => Date.now()); // the tests pass a fake clock
@@ -155,19 +171,36 @@ function createApp(options = {}) {
   const ipFailures = new Map();
 
   const app = express();
+  app.disable('x-powered-by');
   app.locals.store = store;
-  app.use(express.json({ limit: '5mb' }));
-  app.use(express.urlencoded({ extended: true }));
+  app.use((req, res, next) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    next();
+  });
+  app.use(['/api/register', '/api/login'], requireJson);
+  app.use(express.json({ limit: '10kb' }));
   app.use(express.static(path.join(__dirname, '..', 'public')));
 
   function sessionUser(req) {
-    const sid = parseCookies(req.headers.cookie).sid;
-    const session = sid && store.sessions.get(sid);
-    return session ? store.users.get(session.email) : null;
+    const sid = parseCookies(req.headers.cookie)[SESSION_COOKIE_NAME];
+    if (!sid) return null;
+    const session = store.sessions.get(sid);
+    if (!session) return null;
+    const currentTime = now();
+    if (
+      currentTime - session.createdAt >= ABSOLUTE_TIMEOUT_MS ||
+      currentTime - session.lastSeen >= IDLE_TIMEOUT_MS
+    ) {
+      store.sessions.delete(sid);
+      return null;
+    }
+    session.lastSeen = currentTime;
+    return store.users.get(session.email) || null;
   }
 
   app.post('/api/register', async (req, res, next) => {
     try {
+      res.set('Cache-Control', 'no-store');
       const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
       const { email, name, password } = body;
       if (!isValidEmail(email)) {
@@ -209,6 +242,7 @@ function createApp(options = {}) {
 
   app.post('/api/login', async (req, res, next) => {
     try {
+      res.set('Cache-Control', 'no-store');
       const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
       const email = body && body.email;
       const password = body && body.password;
@@ -230,7 +264,6 @@ function createApp(options = {}) {
           ipBlocked ? retryAfterSeconds(ipRecent, currentTime) : 0
         );
         res.set('Retry-After', String(waitSeconds));
-        res.set('Cache-Control', 'no-store');
         log({ event: 'login_blocked', ts: new Date(currentTime).toISOString(), email: normalizedEmail, ip: clientIp });
         return res.status(429).json({ error: 'Too many attempts. Try again later.' });
       }
@@ -240,18 +273,21 @@ function createApp(options = {}) {
       if (!user || !valid) {
         recordFailure(accountFailures, normalizedEmail, currentTime);
         recordFailure(ipFailures, clientIp, currentTime);
-        res.set('Cache-Control', 'no-store');
         log({ event: 'login_failure', ts: new Date(currentTime).toISOString(), email: normalizedEmail, ip: clientIp });
         return res.status(401).json({ error: 'Invalid email or password.' });
       }
 
       accountFailures.delete(normalizedEmail);
-      log({ event: 'login_success', ts: new Date(currentTime).toISOString(), email: user.email, ip: clientIp });
 
-      // Keep the browser's session ID if it already has one, so people stay "logged in".
-      const sid = parseCookies(req.headers.cookie).sid || Math.random().toString(36).slice(2);
-      store.sessions.set(sid, { email: user.email, createdAt: currentTime });
-      res.cookie('sid', sid);
+      // Rotate session ID on every login to prevent session fixation
+      const existingSid = parseCookies(req.headers.cookie)[SESSION_COOKIE_NAME];
+      if (existingSid) {
+        store.sessions.delete(existingSid);
+      }
+      const sid = crypto.randomBytes(32).toString('base64url');
+      store.sessions.set(sid, { email: user.email, createdAt: currentTime, lastSeen: currentTime });
+      res.cookie(SESSION_COOKIE_NAME, sid, SESSION_COOKIE_OPTIONS);
+      log({ event: 'login_success', ts: new Date(currentTime).toISOString(), email: user.email, ip: clientIp });
       return res.json({ id: user.id, email: user.email, name: user.name });
     } catch (err) {
       return next(err);
@@ -259,19 +295,36 @@ function createApp(options = {}) {
   });
 
   app.get('/api/me', (req, res) => {
+    res.set('Cache-Control', 'no-store');
     const user = sessionUser(req);
     if (!user) return res.status(401).json({ error: 'Please log in.' });
-    res.json(user);
+    return res.json({
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      createdAt: user.createdAt,
+    });
   });
 
-  // Logout works from a link (GET) or a button (POST).
-  app.all('/api/logout', (req, res) => {
-    res.clearCookie('sid');
-    res.status(204).end();
+  app.post('/api/logout', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const sid = parseCookies(req.headers.cookie)[SESSION_COOKIE_NAME];
+    if (sid) {
+      store.sessions.delete(sid);
+    }
+    res.clearCookie(SESSION_COOKIE_NAME, SESSION_COOKIE_OPTIONS);
+    log({ event: 'logout', ts: new Date(now()).toISOString(), ip: req.ip || 'unknown' });
+    return res.status(204).end();
   });
 
   app.use((err, req, res, next) => {
-    res.status(500).json({ error: err.message, stack: err.stack });
+    if (err && (err.type === 'entity.too.large' || err.status === 413)) {
+      return res.status(413).json({ error: 'Request body too large.' });
+    }
+    if (err && (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400))) {
+      return res.status(400).json({ error: 'Invalid JSON request body.' });
+    }
+    return res.status(500).json({ error: 'Internal server error.' });
   });
 
   return app;
