@@ -1,0 +1,44 @@
+﻿
+> vidyanta-auth-lab@1.0.0 test
+> node --test --test-reporter=spec test/baseline.test.js test/security.test.js test/my-tests.test.js
+
+✔ B1 register, log in and see your own account (1065.8708ms)
+✔ B2 a wrong password is refused with 401 (586.2912ms)
+✔ B3 /api/me without a session is refused with 401 (28.2287ms)
+✔ B4 POST /api/logout answers with a 2xx status (217.1367ms)
+✔ example: a made-up session cookie is refused (799.0246ms)
+✔ valid login: the same email in capitals (ASHA.RAO@EXAMPLE.COM) logs in to the same account (652.9371ms)
+✔ brute force: locking one account does not lock a different account (615.7358ms)
+✔ brute force: the failure count starts again after the lock ends (426.1367ms)
+✔ invalid session: a session cookie with one character changed is refused (84.4851ms)
+✔ invalid session: logging in again after logout gives a new session ID (125.4899ms)
+✔ S01 passwords are not stored as plain text or a fast unsalted hash (739.9204ms)
+✔ S02 two accounts with the same password get different stored values (salt) (605.5706ms)
+✔ S03 register refuses a missing, non-text, badly formed or overlong email (108.4083ms)
+✔ S04 register enforces the password rules: text, 12 to 128 characters, not a common password (326.5185ms)
+✔ S05 login refuses an email or password that is not text with 400 (54.4523ms)
+✔ S06 an unknown email and a wrong password get the same 401 answer (119.0187ms)
+✔ S07 five failed logins lock the account for 15 minutes, even for the right password (275.0542ms)
+✔ S08 unknown emails are limited exactly like real accounts (434.4599ms)
+✔ S09 twenty failed logins from one IP address block that address for 15 minutes (778.2661ms)
+✔ S10 the session cookie is HttpOnly, Secure, SameSite and Path=/ (81.4482ms)
+✔ S11 session IDs are long, random and unique (972.2593ms)
+✔ S12 logging in always starts a new session ID (no session fixation) (80.7415ms)
+✔ S13 logout is POST only and ends the session on the server (82.85ms)
+✔ S14 a session ends after 30 minutes without use (82.1519ms)
+✔ S15 a session ends 8 hours after login, even if it is used (150.9875ms)
+✔ S16 /api/me returns only id, email, name and createdAt (79.8724ms)
+✔ S17 login and /api/me answers are never cached (Cache-Control: no-store) (78.0598ms)
+✔ S18 login and register accept only JSON bodies (415 for forms) (5.7852ms)
+✔ S19 request bodies over 10 KB are refused with 413 (4.2269ms)
+✔ S20 broken JSON gets 400 without a stack trace (4.354ms)
+✔ S21 passwords never appear in the logs (112.7507ms)
+✔ S22 login_success, login_failure and login_blocked are logged with time, email and IP (262.9554ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5987.6093
