@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Vidyanta auth lab</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <p class="tag">EdVyro practice lab &middot; runs only on your computer</p>
+    <h1>Vidyanta auth lab</h1>
+    <p>Use made-up accounts with <code>@example.com</code> emails. Never type a real password here.</p>
+    <div class="grid">
+      <form id="register">
+        <h2>Create an account</h2>
+        <label for="r-name">Name</label><input id="r-name" name="name" autocomplete="name">
+        <label for="r-email">Email</label><input id="r-email" name="email" type="email" autocomplete="username">
+        <label for="r-password">Password</label><input id="r-password" name="password" type="password" autocomplete="new-password">
+        <button>Create account</button>
+      </form>
+      <form id="login">
+        <h2>Log in</h2>
+        <label for="l-email">Email</label><input id="l-email" name="email" type="email" autocomplete="username">
+        <label for="l-password">Password</label><input id="l-password" name="password" type="password" autocomplete="current-password">
+        <button>Log in</button>
+      </form>
+    </div>
+    <div class="actions">
+      <button id="me" type="button">Who am I?</button>
+      <button id="logout" type="button">Log out</button>
+    </div>
+    <h2>Server answer</h2>
+    <pre id="out" aria-live="polite">Nothing yet.</pre>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7fb;color:#1f2433;font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{width:min(880px,calc(100% - 32px));margin:32px auto 64px}
+.tag{display:inline-block;margin:0;padding:4px 10px;border-radius:999px;background:#e8ecf8;color:#30407a;font-size:.8rem;font-weight:700}
+h1{margin:10px 0 6px;font-size:2rem;line-height:1.1}
+h2{font-size:1.05rem;margin:0 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:20px}
+form{background:#fff;border:1px solid #dde2ee;border-radius:14px;padding:18px}
+label{display:block;font-weight:600;font-size:.9rem;margin:10px 0 4px}
+input{width:100%;padding:9px 10px;border:1px solid #c5cbe0;border-radius:8px;font:inherit}
+input:focus-visible,button:focus-visible{outline:3px solid #8aa2ff;outline-offset:2px}
+button{margin-top:14px;padding:9px 14px;border:0;border-radius:8px;background:#30407a;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button:hover{background:#26346a}
+.actions{display:flex;gap:10px;margin:18px 0 26px}
+.actions button{margin:0;background:#fff;color:#30407a;border:1px solid #c5cbe0}
+pre{background:#11162a;color:#e4e8ff;padding:16px;border-radius:12px;white-space:pre-wrap;word-break:break-word;min-height:80px}
+code{font-family:ui-monospace,Consolas,monospace}
