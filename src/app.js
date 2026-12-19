@@ -16,6 +16,9 @@ const EMAIL_MAX_LEN = 254;
 const PASSWORD_MIN_LEN = 12;
 const PASSWORD_MAX_LEN = 128;
 const NAME_MAX_LEN = 100;
+const RATE_WINDOW_MS = 15 * 60 * 1000;
+const ACCOUNT_FAILURE_LIMIT = 5;
+const IP_FAILURE_LIMIT = 20;
 const EMAIL_REGEX = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
 
 function loadCommonPasswords() {
@@ -120,10 +123,36 @@ function parseCookies(header) {
   return cookies;
 }
 
+function getRecentFailures(map, key, currentTime) {
+  const timestamps = map.get(key);
+  if (!timestamps || timestamps.length === 0) return [];
+  const cutoff = currentTime - RATE_WINDOW_MS;
+  const recent = timestamps.filter((ts) => ts > cutoff);
+  if (recent.length === 0) {
+    map.delete(key);
+  } else if (recent.length !== timestamps.length) {
+    map.set(key, recent);
+  }
+  return recent;
+}
+
+function recordFailure(map, key, currentTime) {
+  const recent = getRecentFailures(map, key, currentTime);
+  recent.push(currentTime);
+  map.set(key, recent);
+}
+
+function retryAfterSeconds(recent, currentTime) {
+  const oldest = recent[0];
+  return Math.max(1, Math.ceil((oldest + RATE_WINDOW_MS - currentTime) / 1000));
+}
+
 function createApp(options = {}) {
   const store = options.store || createStore();
   const now = options.now || (() => Date.now()); // the tests pass a fake clock
   const log = options.log || ((entry) => console.log(JSON.stringify(entry)));
+  const accountFailures = new Map();
+  const ipFailures = new Map();
 
   const app = express();
   app.locals.store = store;
@@ -162,15 +191,16 @@ function createApp(options = {}) {
       }
 
       const passwordHash = await hashPassword(password);
+      const currentTime = now();
       const user = {
         id: crypto.randomUUID(),
         email: normalizedEmail,
         name: cleanName,
         passwordHash,
-        createdAt: new Date(now()).toISOString(),
+        createdAt: new Date(currentTime).toISOString(),
       };
       store.users.set(normalizedEmail, user);
-      log({ event: 'register', ts: new Date(now()).toISOString(), email: normalizedEmail, ip: req.ip });
+      log({ event: 'register', ts: new Date(currentTime).toISOString(), email: normalizedEmail, ip: req.ip || 'unknown' });
       return res.status(201).json({ id: user.id, email: user.email, name: user.name });
     } catch (err) {
       return next(err);
@@ -186,16 +216,41 @@ function createApp(options = {}) {
         return res.status(400).json({ error: 'Email and password must be non-empty text.' });
       }
 
+      const currentTime = now();
       const normalizedEmail = normalizeEmail(email);
+      const clientIp = req.ip || 'unknown';
+
+      const accountRecent = getRecentFailures(accountFailures, normalizedEmail, currentTime);
+      const ipRecent = getRecentFailures(ipFailures, clientIp, currentTime);
+      const accountBlocked = accountRecent.length >= ACCOUNT_FAILURE_LIMIT;
+      const ipBlocked = ipRecent.length >= IP_FAILURE_LIMIT;
+      if (accountBlocked || ipBlocked) {
+        const waitSeconds = Math.max(
+          accountBlocked ? retryAfterSeconds(accountRecent, currentTime) : 0,
+          ipBlocked ? retryAfterSeconds(ipRecent, currentTime) : 0
+        );
+        res.set('Retry-After', String(waitSeconds));
+        res.set('Cache-Control', 'no-store');
+        log({ event: 'login_blocked', ts: new Date(currentTime).toISOString(), email: normalizedEmail, ip: clientIp });
+        return res.status(429).json({ error: 'Too many attempts. Try again later.' });
+      }
+
       const user = store.users.get(normalizedEmail);
       const valid = await verifyPassword(password, user ? user.passwordHash : DUMMY_HASH);
       if (!user || !valid) {
+        recordFailure(accountFailures, normalizedEmail, currentTime);
+        recordFailure(ipFailures, clientIp, currentTime);
+        res.set('Cache-Control', 'no-store');
+        log({ event: 'login_failure', ts: new Date(currentTime).toISOString(), email: normalizedEmail, ip: clientIp });
         return res.status(401).json({ error: 'Invalid email or password.' });
       }
 
+      accountFailures.delete(normalizedEmail);
+      log({ event: 'login_success', ts: new Date(currentTime).toISOString(), email: user.email, ip: clientIp });
+
       // Keep the browser's session ID if it already has one, so people stay "logged in".
       const sid = parseCookies(req.headers.cookie).sid || Math.random().toString(36).slice(2);
-      store.sessions.set(sid, { email: user.email, createdAt: now() });
+      store.sessions.set(sid, { email: user.email, createdAt: currentTime });
       res.cookie('sid', sid);
       return res.json({ id: user.id, email: user.email, name: user.name });
     } catch (err) {
